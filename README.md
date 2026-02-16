@@ -26,7 +26,8 @@ pnpm run build
 Configure via environment variables:
 
 - `GRAMPS_WEB_BASE_URL` (required) - Base URL of Gramps Web API (e.g., `https://my-gramps/api`)
-- `GRAMPS_WEB_API_TOKEN` (optional but recommended) - Bearer token for authentication
+- `GRAMPS_WEB_AUTH` (recommended) - Username and password in `username:password` format; uses JWT token flow with automatic refresh
+- `GRAMPS_WEB_API_TOKEN` (optional) - Static bearer token (bypasses JWT flow)
 - `GRAMPS_WEB_TREE_ID` (optional) - Default tree ID if API supports multiple trees
 - `GRAMPS_WEB_REQUEST_TIMEOUT_MS` (optional, default: 15000) - HTTP timeout in milliseconds
 - `GRAMPS_WEB_VERIFY_TLS` (optional, default: true) - Set to "false" to disable TLS verification

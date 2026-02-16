@@ -3,6 +3,10 @@ import { z } from "zod";
 // Environment variable schema with validation
 const configSchema = z.object({
   GRAMPS_WEB_BASE_URL: z.string().url("GRAMPS_WEB_BASE_URL must be a valid URL"),
+  GRAMPS_WEB_AUTH: z.string().optional().refine(
+    val => !val || val.includes(":"),
+    "GRAMPS_WEB_AUTH must be in username:password format"
+  ),
   GRAMPS_WEB_API_TOKEN: z.string().optional(),
   GRAMPS_WEB_TREE_ID: z.string().optional(),
   GRAMPS_WEB_REQUEST_TIMEOUT_MS: z.string().optional().transform(val => 
