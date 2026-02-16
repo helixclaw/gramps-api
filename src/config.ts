@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { readFileSync } from "fs";
+import { resolve } from "path";
 
 // Environment variable schema with validation
 const configSchema = z.object({
@@ -25,12 +27,38 @@ export type Config = z.infer<typeof configSchema>;
 let _config: Config | null = null;
 
 /**
+ * Load .env file if it exists
+ */
+function loadDotEnv(): void {
+  try {
+    const envPath = resolve(process.cwd(), '.env');
+    const envContent = readFileSync(envPath, 'utf-8');
+    
+    for (const line of envContent.split('\n')) {
+      const trimmedLine = line.trim();
+      if (trimmedLine && !trimmedLine.startsWith('#')) {
+        const [key, ...valueParts] = trimmedLine.split('=');
+        if (key && valueParts.length > 0) {
+          const value = valueParts.join('=').replace(/^["']|["']$/g, '');
+          process.env[key.trim()] = value;
+        }
+      }
+    }
+  } catch (error) {
+    // .env file doesn't exist or can't be read, that's fine
+  }
+}
+
+/**
  * Load and validate configuration from environment variables
  */
 export function loadConfig(): Config {
   if (_config) {
     return _config;
   }
+
+  // Load .env file first
+  loadDotEnv();
 
   try {
     _config = configSchema.parse(process.env);
