@@ -5,7 +5,8 @@
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "gramps-web-mcp": "dist/cli.js"
+    "gramps": "dist/cli.js",
+    "gramps-web-mcp": "dist/index.js"
   },
   "scripts": {
     "build": "tsc",
