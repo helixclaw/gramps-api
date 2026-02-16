@@ -1,17 +1,25 @@
 {
-  "name": "gramps-api",
+  "name": "gramps-web-mcp",
   "version": "1.0.0",
-  "description": "",
+  "description": "Gramps Web MCP Server - exposes Gramps Web API as MCP tools",
   "type": "module",
   "main": "dist/index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "bin": {
+    "gramps-web-mcp": "dist/cli.js"
   },
-  "keywords": [],
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "cli": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": ["gramps", "genealogy", "mcp", "model-context-protocol"],
   "author": "",
   "license": "ISC",
   "packageManager": "pnpm@10.29.3",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.26.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

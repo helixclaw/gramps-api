@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+// Environment variable schema with validation
+const configSchema = z.object({
+  GRAMPS_WEB_BASE_URL: z.string().url("GRAMPS_WEB_BASE_URL must be a valid URL"),
+  GRAMPS_WEB_API_TOKEN: z.string().optional(),
+  GRAMPS_WEB_TREE_ID: z.string().optional(),
+  GRAMPS_WEB_REQUEST_TIMEOUT_MS: z.string().optional().transform(val => 
+    val ? parseInt(val, 10) : 15000
+  ).refine(val => !isNaN(val) && val > 0, "Timeout must be a positive number"),
+  GRAMPS_WEB_VERIFY_TLS: z.string().optional().transform(val =>
+    val ? val.toLowerCase() !== "false" : true
+  ),
+  GRAMPS_WEB_READ_ONLY: z.string().optional().transform(val =>
+    val ? val.toLowerCase() === "true" : false
+  ),
+});
+
+export type Config = z.infer<typeof configSchema>;
+
+let _config: Config | null = null;
+
+/**
+ * Load and validate configuration from environment variables
+ */
+export function loadConfig(): Config {
+  if (_config) {
+    return _config;
+  }
+
+  try {
+    _config = configSchema.parse(process.env);
+    return _config;
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const issues = error.issues.map(issue => 
+        `${issue.path.join('.')}: ${issue.message}`
+      ).join('\n  ');
+      throw new Error(`Configuration validation failed:\n  ${issues}`);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Get current config, loading if not already loaded
+ */
+export function getConfig(): Config {
+  return _config || loadConfig();
+}
