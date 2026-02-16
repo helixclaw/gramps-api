@@ -36,6 +36,19 @@ function parseArgs(argv: string[]): { flags: Record<string, string | true>; posi
   return { flags, positional };
 }
 
+function mergeJsonFlagWithFlags(flags: Record<string, string | true>): Record<string, string | true> {
+  const jsonFlag = flagStr(flags, "json");
+  if (!jsonFlag) return flags;
+  
+  try {
+    const jsonData = JSON.parse(jsonFlag);
+    // JSON flag takes precedence over individual flags
+    return { ...flags, ...jsonData };
+  } catch (error) {
+    throw new Error(`Invalid JSON in --json flag: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 function flagStr(flags: Record<string, string | true>, key: string): string | undefined {
   const v = flags[key];
   return typeof v === "string" ? v : undefined;
@@ -314,6 +327,9 @@ function printHelp() {
     console.log(`  ${cmd.name.padEnd(maxLen + 2)}${cmd.description}`);
   }
   console.log("\nRun 'gramps <command> --help' for command-specific usage.");
+  console.log("\nOptions:");
+  console.log("  --json '<JSON>'       Provide all parameters as JSON string");
+  console.log("                        Example: --json '{\"first_name\":\"John\",\"surname\":\"Doe\"}'");
   console.log("\nEnvironment:");
   console.log("  GRAMPS_WEB_BASE_URL   (required) API base URL");
   console.log("  GRAMPS_WEB_AUTH       username:password for JWT auth");
@@ -355,7 +371,9 @@ async function main() {
       navigation: new NavigationTools(client),
     };
 
-    const result = await command.run(tools, flags);
+    // Merge --json flag with individual flags
+    const mergedFlags = mergeJsonFlagWithFlags(flags);
+    const result = await command.run(tools, mergedFlags);
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     if (error instanceof MCPError) {

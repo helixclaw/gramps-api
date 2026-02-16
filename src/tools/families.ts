@@ -26,15 +26,14 @@ export class FamilyTools {
     if (input.offset) params.offset = input.offset;
 
     const queryString = this.client.buildQuery(params);
-    const response = await this.client.get<any>(`/families${queryString}`);
+    const response = await this.client.get<any>(`/api/families/${queryString}`);
 
-    // Handle different response formats
-    const items = response.data || response.items || response;
-    const total = response.total || response.count || items.length;
+    // Real API returns plain array
+    const items = Array.isArray(response) ? response : [];
 
     return {
-      total,
-      items: Array.isArray(items) ? items.map(this.normalizeFamily) : [],
+      total: items.length,
+      items: items.map(this.normalizeFamily),
     };
   }
 
@@ -45,22 +44,22 @@ export class FamilyTools {
     let response: any;
 
     if (input.handle) {
-      response = await this.client.get<any>(`/families/${input.handle}`);
+      response = await this.client.get<any>(`/api/families/${input.handle}`);
     } else if (input.gramps_id) {
       // Try to find by Gramps ID
       const searchResponse = await this.client.get<any>(
-        `/families${this.client.buildQuery({ gramps_id: input.gramps_id })}`
+        `/api/families/${this.client.buildQuery({ gramps_id: input.gramps_id })}`
       );
       
-      const items = searchResponse.data || searchResponse.items || searchResponse;
-      if (!Array.isArray(items) || items.length === 0) {
+      // Real API returns plain array
+      if (!Array.isArray(searchResponse) || searchResponse.length === 0) {
         throw new MCPError(
           MCPErrorCode.NOT_FOUND,
           404,
           `Family with Gramps ID '${input.gramps_id}' not found`
         );
       }
-      response = items[0];
+      response = searchResponse[0];
     } else {
       throw new MCPError(
         MCPErrorCode.VALIDATION,
@@ -91,10 +90,15 @@ export class FamilyTools {
     // Convert MCP format to Gramps Web format
     const grampsFamilyData = this.convertToGrampsFormat(input);
     
-    const response = await this.client.post<any>("/families", grampsFamilyData);
+    const response = await this.client.post<any>("/api/families/", grampsFamilyData);
+
+    // Handle change-tracking response format
+    const family = Array.isArray(response) && response.length > 0 
+      ? response[0].new || response[0]
+      : response;
 
     return {
-      family: this.normalizeFamily(response),
+      family: this.normalizeFamily(family),
     };
   }
 
@@ -113,16 +117,21 @@ export class FamilyTools {
     }
 
     // First get the existing family
-    const existingResponse = await this.client.get<any>(`/families/${input.handle}`);
+    const existingResponse = await this.client.get<any>(`/api/families/${input.handle}`);
     
     // Convert updates to Gramps format and merge
     const updates = this.convertUpdateToGrampsFormat(input);
     const mergedData = { ...existingResponse, ...updates };
     
-    const response = await this.client.put<any>(`/families/${input.handle}`, mergedData);
+    const response = await this.client.put<any>(`/api/families/${input.handle}`, mergedData);
+
+    // Handle change-tracking response format
+    const family = Array.isArray(response) && response.length > 0 
+      ? response[0].new || response[0]
+      : response;
 
     return {
-      family: this.normalizeFamily(response),
+      family: this.normalizeFamily(family),
     };
   }
 
@@ -130,31 +139,23 @@ export class FamilyTools {
    * Normalize Gramps Web API family data to our MCP format
    */
   private normalizeFamily(grampsData: any): Family {
-    // Extract parent handles
-    const parentHandles = grampsData.parent_handles || [];
-    const fatherHandle = grampsData.father_handle || 
-                        (grampsData.father ? grampsData.father.handle : null) ||
-                        parentHandles.find((h: any, i: number) => i === 0) || null;
-    const motherHandle = grampsData.mother_handle || 
-                        (grampsData.mother ? grampsData.mother.handle : null) ||
-                        parentHandles.find((h: any, i: number) => i === 1) || null;
+    // Extract child handles from child_ref_list
+    const childHandles = grampsData.child_ref_list?.map((ref: any) => ref.ref) || [];
 
-    // Extract child handles
-    const childHandles = grampsData.child_handles || 
-                        grampsData.children?.map((c: any) => c.handle || c) || 
-                        [];
+    // In real API, father_handle and mother_handle are direct properties
+    const fatherHandle = grampsData.father_handle || null;
+    const motherHandle = grampsData.mother_handle || null;
+    const parentHandles = [fatherHandle, motherHandle].filter(Boolean);
 
     return {
       handle: grampsData.handle,
       gramps_id: grampsData.gramps_id,
       father_handle: fatherHandle,
       mother_handle: motherHandle,
-      parent_handles: parentHandles.filter(Boolean),
-      child_handles: childHandles.filter(Boolean),
-      marriage_event_handle: grampsData.marriage_event_handle || 
-                            grampsData.marriage?.handle ||
-                            null,
-      tags: grampsData.tags || grampsData.tag_list || [],
+      parent_handles: parentHandles,
+      child_handles: childHandles,
+      marriage_event_handle: null, // Would need to extract from event_ref_list
+      tags: grampsData.tag_list || [],
       private: Boolean(grampsData.private),
     };
   }
@@ -163,16 +164,37 @@ export class FamilyTools {
    * Convert MCP create input to Gramps Web format
    */
   private convertToGrampsFormat(input: CreateFamilyInput): any {
+    const parentHandles = input.parent_handles || [];
+    
     const grampsData: any = {
-      parent_handles: input.parent_handles,
-      child_handles: input.child_handles,
+      gramps_id: "", // Let API assign
+      father_handle: parentHandles[0] || null,
+      mother_handle: parentHandles[1] || null,
+      type: "Married", // Default type
+      child_ref_list: (input.child_handles || []).map(handle => ({
+        ref: handle,
+        frel: "Birth",
+        mrel: "Birth",
+        private: false,
+        citation_list: [],
+        note_list: []
+      })),
+      event_ref_list: [],
+      complete: 0,
+      private: false,
+      attribute_list: [],
+      citation_list: [],
+      lds_ord_list: [],
+      media_list: [],
+      note_list: [],
+      tag_list: []
     };
 
     // Handle marriage event creation
     if (input.marriage_event) {
       // In a full implementation, we would create the marriage event first
-      // and then reference it here. For now, we'll just store the basic data.
-      grampsData.marriage_event = input.marriage_event;
+      // and then reference it here via event_ref_list
+      // For now, we'll skip this complex operation
     }
 
     return grampsData;

@@ -35,15 +35,14 @@ export class PeopleTools {
     }
 
     const queryString = this.client.buildQuery(params);
-    const response = await this.client.get<any>(`/people${queryString}`);
+    const response = await this.client.get<any>(`/api/people/${queryString}`);
 
-    // Handle different response formats
-    const items = response.data || response.items || response;
-    const total = response.total || response.count || items.length;
+    // Real API returns plain array, not wrapped
+    const items = Array.isArray(response) ? response : [];
 
     return {
-      total,
-      items: Array.isArray(items) ? items.map(this.normalizePerson) : [],
+      total: items.length,
+      items: items.map(this.normalizePerson),
     };
   }
 
@@ -54,22 +53,22 @@ export class PeopleTools {
     let response: any;
 
     if (input.handle) {
-      response = await this.client.get<any>(`/people/${input.handle}`);
+      response = await this.client.get<any>(`/api/people/${input.handle}`);
     } else if (input.gramps_id) {
       // Try to find by Gramps ID
       const searchResponse = await this.client.get<any>(
-        `/people${this.client.buildQuery({ gramps_id: input.gramps_id })}`
+        `/api/people/${this.client.buildQuery({ gramps_id: input.gramps_id })}`
       );
       
-      const items = searchResponse.data || searchResponse.items || searchResponse;
-      if (!Array.isArray(items) || items.length === 0) {
+      // Real API returns plain array
+      if (!Array.isArray(searchResponse) || searchResponse.length === 0) {
         throw new MCPError(
           MCPErrorCode.NOT_FOUND,
           404,
           `Person with Gramps ID '${input.gramps_id}' not found`
         );
       }
-      response = items[0];
+      response = searchResponse[0];
     } else {
       throw new MCPError(
         MCPErrorCode.VALIDATION,
@@ -94,12 +93,13 @@ export class PeopleTools {
     if (input.limit) params.limit = input.limit;
 
     const queryString = this.client.buildQuery(params);
-    const response = await this.client.get<any>(`/people${queryString}`);
+    const response = await this.client.get<any>(`/api/people/${queryString}`);
 
-    const items = response.data || response.items || response;
+    // Real API returns plain array
+    const items = Array.isArray(response) ? response : [];
 
     return {
-      items: Array.isArray(items) ? items.map(this.normalizePerson) : [],
+      items: items.map(this.normalizePerson),
     };
   }
 
@@ -120,10 +120,15 @@ export class PeopleTools {
     // Convert MCP format to Gramps Web format
     const grampsPersonData = this.convertToGrampsFormat(input);
     
-    const response = await this.client.post<any>("/people", grampsPersonData);
+    const response = await this.client.post<any>("/api/people/", grampsPersonData);
+
+    // Handle change-tracking response format
+    const person = Array.isArray(response) && response.length > 0 
+      ? response[0].new || response[0]
+      : response;
 
     return {
-      person: this.normalizePerson(response),
+      person: this.normalizePerson(person),
     };
   }
 
@@ -142,16 +147,21 @@ export class PeopleTools {
     }
 
     // First get the existing person
-    const existingResponse = await this.client.get<any>(`/people/${input.handle}`);
+    const existingResponse = await this.client.get<any>(`/api/people/${input.handle}`);
     
     // Convert updates to Gramps format and merge
     const updates = this.convertUpdateToGrampsFormat(input);
     const mergedData = { ...existingResponse, ...updates };
     
-    const response = await this.client.put<any>(`/people/${input.handle}`, mergedData);
+    const response = await this.client.put<any>(`/api/people/${input.handle}`, mergedData);
+
+    // Handle change-tracking response format
+    const person = Array.isArray(response) && response.length > 0 
+      ? response[0].new || response[0]
+      : response;
 
     return {
-      person: this.normalizePerson(response),
+      person: this.normalizePerson(person),
     };
   }
 
@@ -170,7 +180,7 @@ export class PeopleTools {
     }
 
     try {
-      await this.client.delete(`/people/${input.handle}`);
+      await this.client.delete(`/api/people/${input.handle}`);
       return {
         success: true,
         message: `Person with handle '${input.handle}' deleted successfully`,
@@ -191,40 +201,51 @@ export class PeopleTools {
    */
   private normalizePerson(grampsData: any): Person {
     // Extract primary name
-    const primaryName = grampsData.primary_name || grampsData.name || {};
+    const primaryName = grampsData.primary_name || {};
     
-    // Extract birth/death info
+    // Extract surname from surname_list
+    const surnameList = primaryName.surname_list || [];
+    const primarySurname = surnameList.find((s: any) => s.primary) || surnameList[0] || {};
+    
+    // Extract birth/death info from event_ref_list
+    const birthRef = grampsData.birth_ref_index >= 0 && grampsData.event_ref_list 
+      ? grampsData.event_ref_list[grampsData.birth_ref_index] 
+      : null;
+    const deathRef = grampsData.death_ref_index >= 0 && grampsData.event_ref_list 
+      ? grampsData.event_ref_list[grampsData.death_ref_index] 
+      : null;
+    
     const birth = {
-      event_handle: grampsData.birth?.handle || null,
-      date: grampsData.birth?.date || null,
-      place_title: grampsData.birth?.place?.title || null,
+      event_handle: birthRef?.ref || null,
+      date: null, // Would need to fetch event details
+      place_title: null, // Would need to fetch event details
     };
     
     const death = {
-      event_handle: grampsData.death?.handle || null,
-      date: grampsData.death?.date || null,
-      place_title: grampsData.death?.place?.title || null,
+      event_handle: deathRef?.ref || null,
+      date: null, // Would need to fetch event details
+      place_title: null, // Would need to fetch event details
     };
 
     // Extract family handles
     const familyHandles = {
-      as_child: grampsData.parent_family_list || grampsData.families_as_child || [],
-      as_spouse: grampsData.family_list || grampsData.families_as_spouse || [],
+      as_child: grampsData.parent_family_list || [],
+      as_spouse: grampsData.family_list || [],
     };
 
     return {
       handle: grampsData.handle,
       gramps_id: grampsData.gramps_id,
       primary_name: {
-        first_name: primaryName.first_name || primaryName.given || "",
-        surname: primaryName.surname || primaryName.family || "",
+        first_name: primaryName.first_name || "",
+        surname: primarySurname.surname || "",
         suffix: primaryName.suffix || null,
       },
       gender: this.normalizeGender(grampsData.gender),
       birth,
       death,
       family_handles: familyHandles,
-      tags: grampsData.tags || grampsData.tag_list || [],
+      tags: grampsData.tag_list || [],
       private: Boolean(grampsData.private),
     };
   }
@@ -241,9 +262,10 @@ export class PeopleTools {
     }
     if (typeof gender === "number") {
       switch (gender) {
-        case 1: return "MALE";
-        case 2: return "FEMALE";
-        case 3: return "OTHER";
+        case 0: return "FEMALE";  // 0=female in real API
+        case 1: return "MALE";    // 1=male in real API
+        case 2: return "UNKNOWN"; // 2=unknown in real API
+        default: return "OTHER";
       }
     }
     return "UNKNOWN";
@@ -254,13 +276,57 @@ export class PeopleTools {
    */
   private convertToGrampsFormat(input: CreatePersonInput): any {
     return {
+      gramps_id: "", // Let API assign
+      gender: this.convertGenderToGrampsFormat(input.gender),
+      private: false,
+      birth_ref_index: -1,
+      death_ref_index: -1,
       primary_name: {
         first_name: input.primary_name.first_name,
-        surname: input.primary_name.surname,
+        surname_list: [{
+          surname: input.primary_name.surname,
+          primary: true,
+          prefix: "",
+          connector: "",
+          origintype: ""
+        }],
+        suffix: (input.primary_name as any).suffix || "",
+        call: "",
+        nick: "",
+        famnick: "",
+        title: "",
+        type: "Birth Name",
+        group_as: "",
+        sort_as: 0,
+        display_as: 0,
+        date: {
+          calendar: 0,
+          dateval: [0, 0, 0, false],
+          format: null,
+          modifier: 0,
+          newyear: 0,
+          quality: 0,
+          sortval: 0,
+          text: "",
+          year: 0
+        },
+        citation_list: [],
+        note_list: [],
+        private: false
       },
-      gender: this.convertGenderToGrampsFormat(input.gender),
-      // Birth and death events would be created separately in a full implementation
-      tags: input.tags || [],
+      event_ref_list: [],
+      family_list: [],
+      parent_family_list: [],
+      alternate_names: [],
+      address_list: [],
+      attribute_list: [],
+      citation_list: [],
+      lds_ord_list: [],
+      media_list: [],
+      note_list: [],
+      person_ref_list: [],
+      tag_list: input.tags || [],
+      urls: []
     };
   }
 
@@ -292,13 +358,14 @@ export class PeopleTools {
    * Convert MCP gender to Gramps format
    */
   private convertGenderToGrampsFormat(gender?: string | null): number {
-    if (!gender) return 0; // Unknown
+    if (!gender) return 2; // Unknown = 2 in real API
     
     switch (gender) {
-      case "MALE": return 1;
-      case "FEMALE": return 2;
-      case "OTHER": return 3;
-      default: return 0;
+      case "FEMALE": return 0;  // 0=female in real API
+      case "MALE": return 1;    // 1=male in real API
+      case "UNKNOWN": return 2; // 2=unknown in real API
+      case "OTHER": return 2;   // Map OTHER to unknown for now
+      default: return 2;
     }
   }
 }

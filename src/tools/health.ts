@@ -11,7 +11,7 @@ export class HealthTools {
   async checkHealth(input: HealthInput): Promise<HealthOutput> {
     try {
       // Try to get API metadata
-      const metaResponse = await this.client.get<any>("/meta");
+      const metaResponse = await this.client.get<any>("/api/metadata/");
       
       const status: HealthStatus = {
         status: "ok",

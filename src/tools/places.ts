@@ -25,15 +25,14 @@ export class PlaceTools {
     if (input.offset) params.offset = input.offset;
 
     const queryString = this.client.buildQuery(params);
-    const response = await this.client.get<any>(`/places${queryString}`);
+    const response = await this.client.get<any>(`/api/places/${queryString}`);
 
-    // Handle different response formats
-    const items = response.data || response.items || response;
-    const total = response.total || response.count || items.length;
+    // Real API returns plain array
+    const items = Array.isArray(response) ? response : [];
 
     return {
-      total,
-      items: Array.isArray(items) ? items.map(this.normalizePlace) : [],
+      total: items.length,
+      items: items.map(this.normalizePlace),
     };
   }
 
@@ -44,22 +43,22 @@ export class PlaceTools {
     let response: any;
 
     if (input.handle) {
-      response = await this.client.get<any>(`/places/${input.handle}`);
+      response = await this.client.get<any>(`/api/places/${input.handle}`);
     } else if (input.gramps_id) {
       // Try to find by Gramps ID
       const searchResponse = await this.client.get<any>(
-        `/places${this.client.buildQuery({ gramps_id: input.gramps_id })}`
+        `/api/places/${this.client.buildQuery({ gramps_id: input.gramps_id })}`
       );
       
-      const items = searchResponse.data || searchResponse.items || searchResponse;
-      if (!Array.isArray(items) || items.length === 0) {
+      // Real API returns plain array
+      if (!Array.isArray(searchResponse) || searchResponse.length === 0) {
         throw new MCPError(
           MCPErrorCode.NOT_FOUND,
           404,
           `Place with Gramps ID '${input.gramps_id}' not found`
         );
       }
-      response = items[0];
+      response = searchResponse[0];
     } else {
       throw new MCPError(
         MCPErrorCode.VALIDATION,
@@ -90,10 +89,15 @@ export class PlaceTools {
     // Convert MCP format to Gramps Web format
     const grampsPlaceData = this.convertToGrampsFormat(input);
     
-    const response = await this.client.post<any>("/places", grampsPlaceData);
+    const response = await this.client.post<any>("/api/places/", grampsPlaceData);
+
+    // Handle change-tracking response format
+    const place = Array.isArray(response) && response.length > 0 
+      ? response[0].new || response[0]
+      : response;
 
     return {
-      place: this.normalizePlace(response),
+      place: this.normalizePlace(place),
     };
   }
 
