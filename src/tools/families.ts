@@ -33,7 +33,7 @@ export class FamilyTools {
 
     return {
       total: items.length,
-      items: items.map(this.normalizeFamily),
+      items: items.map(item => this.normalizeFamily(item)),
     };
   }
 

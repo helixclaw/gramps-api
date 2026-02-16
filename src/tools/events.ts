@@ -32,7 +32,7 @@ export class EventTools {
 
     return {
       total: items.length,
-      items: items.map(this.normalizeEvent),
+      items: items.map(item => this.normalizeEvent(item)),
     };
   }
 

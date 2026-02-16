@@ -42,7 +42,7 @@ export class PeopleTools {
 
     return {
       total: items.length,
-      items: items.map(this.normalizePerson),
+      items: items.map(item => this.normalizePerson(item)),
     };
   }
 
@@ -99,7 +99,7 @@ export class PeopleTools {
     const items = Array.isArray(response) ? response : [];
 
     return {
-      items: items.map(this.normalizePerson),
+      items: items.map(item => this.normalizePerson(item)),
     };
   }
 

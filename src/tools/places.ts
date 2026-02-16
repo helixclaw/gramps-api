@@ -32,7 +32,7 @@ export class PlaceTools {
 
     return {
       total: items.length,
-      items: items.map(this.normalizePlace),
+      items: items.map(item => this.normalizePlace(item)),
     };
   }
 
