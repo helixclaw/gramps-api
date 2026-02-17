@@ -1,4 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
-.DS_Store.env
+.DS_Store
+.env
+*.vcf
+.env
